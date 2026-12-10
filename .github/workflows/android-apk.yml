@@ -3,11 +3,13 @@ name: Build Matchwise AI APK
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -27,13 +29,10 @@ jobs:
         shell: bash
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
-
           if [ -z "$SDKMANAGER" ]; then
             echo "SDK Manager not found"
             exit 1
           fi
-
-          echo "SDK Manager: $SDKMANAGER"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
@@ -42,7 +41,6 @@ jobs:
           set +o pipefail
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
           set -o pipefail
-
           sdkmanager --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
@@ -51,7 +49,7 @@ jobs:
       - name: Extract Project ZIP
         run: |
           unzip -q matchwise-android-source-fixed.zip -d extracted
-          find extracted -maxdepth 3 -type f
+          ls -la extracted/matchwise-android
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -62,11 +60,15 @@ jobs:
         working-directory: extracted/matchwise-android
         run: gradle assembleDebug
 
+      - name: Verify APK
+        run: |
+          find extracted/matchwise-android/app/build/outputs/apk -type f -name "*.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Matchwise-AI-APK
-          path: extracted/matchwise-android-source-fixed.zip /app/build/outputs/apk/debug/*.apk
+          path: extracted/matchwise-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
           
