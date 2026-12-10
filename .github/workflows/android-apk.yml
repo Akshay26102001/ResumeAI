@@ -55,6 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           PROJECT_DIR=""
 
           for candidate in "." "matchwise-v2" "app"; do
@@ -67,7 +68,11 @@ jobs:
           if [ -z "$PROJECT_DIR" ]; then
             ZIP_FILE=""
 
-            for candidate in "matchwise-ai-hybrid-v3.zip" "matchwise-ai-pdf-layout-ocr-v2.2.zip"; do
+            for candidate in \
+              "matchwise-ai-hybrid-v3-kotlin-fix.zip" \
+              "matchwise-ai-hybrid-v3.zip" \
+              "matchwise-ai-pdf-layout-ocr-v2.2.zip"; do
+
               if [ -f "$candidate" ]; then
                 ZIP_FILE="$candidate"
                 break
@@ -75,9 +80,13 @@ jobs:
             done
 
             if [ -z "$ZIP_FILE" ]; then
-              echo "Android project ZIP not found."
+              echo "Android project ZIP not found in repository root."
+              echo "Available ZIP files:"
+              find . -maxdepth 2 -type f -name "*.zip"
               exit 1
             fi
+
+            echo "Found source ZIP: $ZIP_FILE"
 
             mkdir -p extracted
             unzip -q "$ZIP_FILE" -d extracted
@@ -89,7 +98,7 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Building: $PROJECT_DIR"
+          echo "Building project: $PROJECT_DIR"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
