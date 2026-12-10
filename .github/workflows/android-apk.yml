@@ -1,10 +1,9 @@
 
-name: Build Matchwise AI 2.0 APK
+name: Build Matchwise AI APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -12,117 +11,107 @@ permissions:
 
 jobs:
   build:
-    name: Build Matchwise AI APK
+    name: Build debug APK
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup JDK 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Locate Android SDK Manager
+      - name: Locate Android SDK tools
         shell: bash
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -type f -name sdkmanager | head -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager not found"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK was not found on the runner."
             exit 1
           fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $SDK_ROOT/cmdline-tools"
+            find "$SDK_ROOT" -maxdepth 4 -type f -name sdkmanager -print || true
+            exit 1
+          fi
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
-      - name: Install Android SDK Packages
+      - name: Install Android SDK packages
         shell: bash
         run: |
-          set +o pipefail
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
-          set -o pipefail
+          set -euo pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-          sdkmanager --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Find Source ZIP
+      - name: Locate and extract Android project
         shell: bash
         run: |
-          for file in \
-            matchwise-ai-jvm17-fixed.zip \
-            matchwise-ai-realistic-ui-jd-image.zip \
-            matchwise-ai-realistic-ui-jd-image-fixed-icon.zip
-          do
-            if [ -f "$file" ]; then
-              echo "SOURCE_ZIP=$file" >> "$GITHUB_ENV"
-              echo "Found source: $file"
-              exit 0
+          set -euo pipefail
+          PROJECT_DIR=""
+
+          for candidate in "." "matchwise-v2" "app"; do
+            if [ -f "$candidate/settings.gradle.kts" ] && [ -f "$candidate/app/build.gradle.kts" ]; then
+              PROJECT_DIR="$candidate"
+              break
             fi
           done
 
-          echo "Source ZIP not found in repository root"
-          ls -la
-          exit 1
+          if [ -z "$PROJECT_DIR" ]; then
+            ZIP_FILE=""
+            for candidate in "matchwise-ai-pdf-layout-ocr-v2.2.zip" "matchwise-ai-source.zip"; do
+              if [ -f "$candidate" ]; then ZIP_FILE="$candidate"; break; fi
+            done
+            if [ -z "$ZIP_FILE" ]; then
+              echo "No Android project or source ZIP found."
+              exit 1
+            fi
 
-      - name: Extract Android Project
-        shell: bash
-        run: |
-          mkdir -p extracted
-          unzip -q "$SOURCE_ZIP" -d extracted
+            mkdir -p extracted
+            unzip -q "$ZIP_FILE" -d extracted
+            PROJECT_DIR="$(find extracted -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          fi
 
-          PROJECT_FILE=$(find extracted \
-            -type f -name settings.gradle.kts | head -n 1)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "Gradle project not found"
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "Android Gradle project structure is invalid."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
-          test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
-          test -f "$PROJECT_DIR/app/src/main/res/drawable/ic_launcher.xml"
-          test -f "$PROJECT_DIR/app/src/main/res/drawable/ic_launcher_round.xml"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Building project at: $PROJECT_DIR"
 
-      - name: Setup Gradle 8.9
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
+      - name: Build debug APK
         shell: bash
         run: |
-          gradle --no-daemon --stacktrace \
-            -p "$PROJECT_DIR" clean assembleDebug
+          set -euo pipefail
+          gradle --no-daemon --stacktrace -p "$PROJECT_DIR" clean assembleDebug
 
       - name: Verify APK
         shell: bash
         run: |
+          set -euo pipefail
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "APK not generated"
-            exit 1
-          fi
-
+          test -f "$APK"
           ls -lh "$APK"
 
-      - name: Upload APK Artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Matchwise-AI-2.0-APK
+          name: Matchwise-AI-debug-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
