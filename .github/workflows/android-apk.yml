@@ -28,7 +28,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Do not use setup-android action here.
       - name: Locate Android SDK Manager
         shell: bash
         run: |
@@ -40,7 +39,6 @@ jobs:
             exit 1
           fi
 
-          echo "Found: $SDKMANAGER"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
@@ -59,7 +57,6 @@ jobs:
       - name: Verify Source ZIP
         run: |
           test -f matchwise-ai-realistic-ui-jd-image.zip
-          echo "Source ZIP found"
 
       - name: Extract Matchwise AI Source
         run: |
@@ -72,10 +69,11 @@ jobs:
 
           test -f "$PROJECT_DIR/settings.gradle.kts"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/src/main/res/drawable/ic_launcher_round.xml"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -91,13 +89,12 @@ jobs:
 
           if [ ! -f "$APK_PATH" ]; then
             echo "APK not generated"
-            find "$PROJECT_DIR" -type f -name "*.apk"
             exit 1
           fi
 
           ls -lh "$APK_PATH"
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Matchwise-AI-2.0-APK
