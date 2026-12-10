@@ -15,49 +15,35 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Setup Java 17
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Locate Android SDK
       - name: Locate Android SDK tools
         shell: bash
         run: |
           set -euo pipefail
-
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
-            echo "Android SDK was not found."
-            exit 1
-          fi
+          test -d "$SDK_ROOT"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found."
-            exit 1
-          fi
+          test -n "$SDKMANAGER"
 
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
-      # 4. Install Android SDK packages
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-
           yes | "$SDKMANAGER" --licenses >/dev/null || true
 
           "$SDKMANAGER" \
@@ -65,15 +51,12 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 5. Locate and extract Android project
       - name: Locate and extract Android project
         shell: bash
         run: |
           set -euo pipefail
-
           PROJECT_DIR=""
 
-          # Check existing project directories
           for candidate in "." "matchwise-v2" "app"; do
             if [ -f "$candidate/settings.gradle.kts" ] && [ -f "$candidate/app/build.gradle.kts" ]; then
               PROJECT_DIR="$candidate"
@@ -81,24 +64,18 @@ jobs:
             fi
           done
 
-          # Extract source ZIP if project is not already present
           if [ -z "$PROJECT_DIR" ]; then
-
             ZIP_FILE=""
 
-            for candidate in \
-              "matchwise-ai-pdf-layout-ocr-v2.2.zip" \
-              "matchwise-ai-source.zip"; do
-
+            for candidate in "matchwise-ai-hybrid-v3.zip" "matchwise-ai-pdf-layout-ocr-v2.2.zip"; do
               if [ -f "$candidate" ]; then
                 ZIP_FILE="$candidate"
                 break
               fi
-
             done
 
             if [ -z "$ZIP_FILE" ]; then
-              echo "Android project ZIP not found in repository root."
+              echo "Android project ZIP not found."
               exit 1
             fi
 
@@ -108,49 +85,28 @@ jobs:
             PROJECT_DIR="$(find extracted -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           fi
 
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "Invalid Android project structure."
-            find . -maxdepth 5 \( -name settings.gradle.kts -o -name build.gradle.kts \) -print
-            exit 1
-          fi
+          test -n "$PROJECT_DIR"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Building: $PROJECT_DIR"
 
-          echo "Android project found at: $PROJECT_DIR"
-
-      # 6. Setup Gradle
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 7. Build APK
       - name: Build debug APK
-        shell: bash
         run: |
-          set -euo pipefail
-
           gradle --no-daemon --stacktrace \
-            -p "$PROJECT_DIR" \
-            clean assembleDebug
+            -p "$PROJECT_DIR" clean assembleDebug
 
-      # 8. Verify APK
       - name: Verify APK
-        shell: bash
         run: |
-          set -euo pipefail
-
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "APK file was not generated."
-            exit 1
-          fi
-
-          echo "APK generated successfully:"
+          test -f "$APK"
           ls -lh "$APK"
 
-      # 9. Upload APK
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
