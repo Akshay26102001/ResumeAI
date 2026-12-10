@@ -29,7 +29,6 @@ jobs:
           java-version: '17'
 
       - name: Locate Android SDK Manager
-        shell: bash
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager | head -n 1)
@@ -42,8 +41,7 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Install Android SDK Packages
-        shell: bash
+      - name: Install Android SDK
         run: |
           set +o pipefail
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
@@ -54,24 +52,41 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Verify Source ZIP
+      - name: Find Source ZIP
         run: |
-          test -f matchwise-ai-realistic-ui-jd-image.zip
+          if [ -f matchwise-ai-realistic-ui-jd-image.zip ]; then
+            echo "SOURCE_ZIP=matchwise-ai-realistic-ui-jd-image.zip" >> "$GITHUB_ENV"
+          elif [ -f matchwise-ai-realistic-ui-jd-image-fixed-icon.zip ]; then
+            echo "SOURCE_ZIP=matchwise-ai-realistic-ui-jd-image-fixed-icon.zip" >> "$GITHUB_ENV"
+          else
+            echo "ERROR: Matchwise AI source ZIP not found"
+            ls -la
+            exit 1
+          fi
 
-      - name: Extract Matchwise AI Source
+      - name: Extract Android Project
         run: |
           mkdir -p extracted
+          unzip -q "$SOURCE_ZIP" -d extracted
 
-          unzip -q matchwise-ai-realistic-ui-jd-image.zip \
-            -d extracted
+          PROJECT_FILE=$(find extracted \
+            -type f -name settings.gradle.kts | head -n 1)
 
-          PROJECT_DIR="extracted/matchwise-v2"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "Android Gradle project not found"
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
 
-          test -f "$PROJECT_DIR/settings.gradle.kts"
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
-          test -f "$PROJECT_DIR/app/src/main/res/drawable/ic_launcher_round.xml"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "App Gradle file not found"
+            exit 1
+          fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project: $PROJECT_DIR"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -89,16 +104,17 @@ jobs:
 
           if [ ! -f "$APK_PATH" ]; then
             echo "APK not generated"
+            find "$PROJECT_DIR" -type f -name "*.apk"
             exit 1
           fi
 
           ls -lh "$APK_PATH"
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Matchwise-AI-2.0-APK
-          path: extracted/matchwise-v2/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
           
