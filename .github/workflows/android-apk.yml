@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - master
   workflow_dispatch:
 
 permissions:
@@ -13,36 +12,61 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Matchwise AI APK
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      # Do not use setup-android action here.
+      - name: Locate Android SDK Manager
+        shell: bash
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | head -n 1)
 
-      - name: Verify source ZIP
+          if [ -z "$SDKMANAGER" ]; then
+            echo "SDK Manager not found"
+            exit 1
+          fi
+
+          echo "Found: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK Packages
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
+
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Verify Source ZIP
         run: |
           test -f matchwise-ai-realistic-ui-jd-image.zip
+          echo "Source ZIP found"
 
-      - name: Extract Matchwise AI source
+      - name: Extract Matchwise AI Source
         run: |
-          rm -rf extracted
           mkdir -p extracted
-          unzip -q matchwise-ai-realistic-ui-jd-image.zip -d extracted
+
+          unzip -q matchwise-ai-realistic-ui-jd-image.zip \
+            -d extracted
 
           PROJECT_DIR="extracted/matchwise-v2"
 
@@ -51,25 +75,32 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Gradle 8.9
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build Debug APK
         run: |
-          gradle --no-daemon --stacktrace -p "$PROJECT_DIR" clean assembleDebug
+          gradle --no-daemon --stacktrace \
+            -p "$PROJECT_DIR" clean assembleDebug
 
-      - name: Verify APK output
+      - name: Verify APK
         run: |
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$APK_PATH"
+
+          if [ ! -f "$APK_PATH" ]; then
+            echo "APK not generated"
+            find "$PROJECT_DIR" -type f -name "*.apk"
+            exit 1
+          fi
+
           ls -lh "$APK_PATH"
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Matchwise-AI-2.0-debug-APK
+          name: Matchwise-AI-2.0-APK
           path: extracted/matchwise-v2/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
