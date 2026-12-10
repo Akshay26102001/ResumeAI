@@ -23,26 +23,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Locate Android SDK tools
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
           if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
-            echo "Android SDK was not found on the runner."
+            echo "Android SDK was not found."
             exit 1
           fi
+
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found under $SDK_ROOT/cmdline-tools"
-            find "$SDK_ROOT" -maxdepth 4 -type f -name sdkmanager -print || true
+            echo "sdkmanager not found."
             exit 1
           fi
+
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
@@ -68,21 +70,28 @@ jobs:
 
           if [ -z "$PROJECT_DIR" ]; then
             ZIP_FILE=""
+
             for candidate in "matchwise-ai-pdf-layout-ocr-v2.2.zip" "matchwise-ai-source.zip"; do
-              if [ -f "$candidate" ]; then ZIP_FILE="$candidate"; break; fi
+              if [ -f "$candidate" ]; then
+                ZIP_FILE="$candidate"
+                break
+              fi
             done
+
             if [ -z "$ZIP_FILE" ]; then
-              echo "No Android project or source ZIP found."
+              echo "Android project ZIP not found in repository root."
               exit 1
             fi
 
             mkdir -p extracted
             unzip -q "$ZIP_FILE" -d extracted
+
             PROJECT_DIR="$(find extracted -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           fi
 
           if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "Android Gradle project structure is invalid."
+            echo "Invalid Android project structure."
+            find . -maxdepth 5 \( -name settings.gradle.kts -o -name build.gradle.kts \) -print
             exit 1
           fi
 
