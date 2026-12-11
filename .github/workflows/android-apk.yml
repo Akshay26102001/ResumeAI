@@ -1,4 +1,4 @@
-name: Build Matchwise AI v7 APK
+name: Build Matchwise AI v9 APK
 
 on:
   push:
@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,11 +21,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK and accept licenses
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
+          packages: ''
 
       - name: Install Android SDK packages
         run: |
@@ -40,38 +40,28 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Locate or extract Android project
+      - name: Locate Android project
         shell: bash
         run: |
           set -euo pipefail
-          PROJECT_ROOT=""
-
-          if [ -f "settings.gradle.kts" ] && [ -f "app/build.gradle.kts" ]; then
-            PROJECT_ROOT="."
-          else
-            ZIP_FILE=$(find . -maxdepth 4 -type f -name 'matchwise-ai-final-v7.zip' -print -quit)
-            if [ -n "$ZIP_FILE" ]; then
-              mkdir -p extracted_project
-              unzip -q "$ZIP_FILE" -d extracted_project
+          SETTINGS="$(find . -name settings.gradle.kts -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            ZIP="$(find . -maxdepth 3 -type f -name 'matchwise-ai-final-v9.zip' -print -quit)"
+            if [ -z "$ZIP" ]; then
+              echo "No Android project or matchwise-ai-final-v9.zip found."
+              find . -maxdepth 4 -type f | sort | head -200
+              exit 1
             fi
-            SETTINGS=$(find . -name settings.gradle.kts \
-              -not -path '*/.gradle/*' \
-              -not -path '*/build/*' \
-              -not -path '*/.git/*' \
-              -print -quit)
-            if [ -n "$SETTINGS" ]; then
-              PROJECT_ROOT=$(dirname "$SETTINGS")
-            fi
+            mkdir -p extracted
+            unzip -q "$ZIP" -d extracted
+            SETTINGS="$(find extracted -name settings.gradle.kts -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
           fi
-
-          if [ -z "$PROJECT_ROOT" ] || [ ! -f "$PROJECT_ROOT/app/build.gradle.kts" ] || [ ! -f "$PROJECT_ROOT/app/src/main/AndroidManifest.xml" ]; then
-            echo "Android project not found. Put project files at repository root or add matchwise-ai-final-v7.zip at repository root."
-            find . -maxdepth 5 -type f | sort | head -200
-            exit 1
-          fi
-
-          echo "ANDROID_PROJECT_DIR=$PROJECT_ROOT" >> "$GITHUB_ENV"
-          echo "Using project directory: $PROJECT_ROOT"
+          test -n "$SETTINGS"
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          echo "ANDROID_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Building project at $PROJECT_DIR"
 
       - name: Build debug APK
         working-directory: ${{ env.ANDROID_PROJECT_DIR }}
@@ -81,13 +71,14 @@ jobs:
         working-directory: ${{ env.ANDROID_PROJECT_DIR }}
         run: |
           set -euo pipefail
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Matchwise-AI-v7-debug-APK
+          name: Matchwise-AI-v9-debug-APK
           path: ${{ env.ANDROID_PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
