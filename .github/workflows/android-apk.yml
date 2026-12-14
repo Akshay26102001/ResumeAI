@@ -1,4 +1,4 @@
-name: Build Matchwise AI v13 APK
+name: Build Matchwise AI v13.1 APK
 
 on:
   push:
@@ -26,7 +26,6 @@ jobs:
         with:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
-          packages: ''
 
       - name: Install Android SDK packages
         run: |
@@ -40,28 +39,50 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Locate Android project
+      - name: Locate or extract Android project
         shell: bash
         run: |
           set -euo pipefail
-          SETTINGS="$(find . -name settings.gradle.kts -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
+
+          # First, support repositories where the Android project is committed directly.
+          SETTINGS="$(find . -name settings.gradle.kts \
+            -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
+
+          # Otherwise extract the uploaded source archive. Match the actual v13 archive
+          # name as well as future versioned Matchwise ZIP names.
           if [ -z "$SETTINGS" ]; then
-            ZIP="$(find . -maxdepth 3 -type f -name 'matchwise-ai-final-v13.zip' -print -quit)"
+            ZIP="$(find . -maxdepth 4 -type f \
+              \( -name 'matchwise-ai-v13-python-ollama.zip' \
+                 -o -name 'matchwise-ai-final-v13.zip' \
+                 -o -name 'matchwise-ai-*.zip' \) \
+              -not -path '*/.git/*' -print -quit)"
             if [ -z "$ZIP" ]; then
-              echo "No Android project or matchwise-ai-final-v13.zip found."
-              find . -maxdepth 4 -type f | sort | head -200
+              echo "::error::No Android project found and no Matchwise source ZIP found."
+              echo "Commit the extracted Android project (settings.gradle.kts at project root),"
+              echo "or upload matchwise-ai-v13-python-ollama.zip to the repository."
+              find . -maxdepth 3 -type f | sort | head -200
               exit 1
             fi
-            mkdir -p extracted
-            unzip -q "$ZIP" -d extracted
-            SETTINGS="$(find extracted -name settings.gradle.kts -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
+
+            echo "Extracting source archive: $ZIP"
+            mkdir -p "$RUNNER_TEMP/matchwise-source"
+            unzip -q "$ZIP" -d "$RUNNER_TEMP/matchwise-source"
+            SETTINGS="$(find "$RUNNER_TEMP/matchwise-source" \
+              -name settings.gradle.kts \
+              -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
           fi
-          test -n "$SETTINGS"
+
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::Archive extracted, but settings.gradle.kts was not found."
+            exit 1
+          fi
+
           PROJECT_DIR="$(dirname "$SETTINGS")"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
           echo "ANDROID_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Building project at $PROJECT_DIR"
+          echo "Building Android project at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
 
       - name: Build debug APK
         working-directory: ${{ env.ANDROID_PROJECT_DIR }}
@@ -78,7 +99,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Matchwise-AI-v13-debug-APK
+          name: Matchwise-AI-v13.1-debug-APK
           path: ${{ env.ANDROID_PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
