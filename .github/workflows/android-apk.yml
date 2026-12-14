@@ -1,4 +1,4 @@
-name: Build Matchwise AI v12 APK
+name: Build Matchwise AI v13 APK
 
 on:
   push:
@@ -46,9 +46,9 @@ jobs:
           set -euo pipefail
           SETTINGS="$(find . -name settings.gradle.kts -not -path '*/.gradle/*' -not -path '*/build/*' -print -quit)"
           if [ -z "$SETTINGS" ]; then
-            ZIP="$(find . -maxdepth 3 -type f -name 'matchwise-ai-final-v12.zip' -print -quit)"
+            ZIP="$(find . -maxdepth 3 -type f -name 'matchwise-ai-final-v13.zip' -print -quit)"
             if [ -z "$ZIP" ]; then
-              echo "No Android project or matchwise-ai-final-v12.zip found."
+              echo "No Android project or matchwise-ai-final-v13.zip found."
               find . -maxdepth 4 -type f | sort | head -200
               exit 1
             fi
@@ -78,8 +78,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Matchwise-AI-v12-debug-APK
+          name: Matchwise-AI-v13-debug-APK
           path: ${{ env.ANDROID_PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-          
